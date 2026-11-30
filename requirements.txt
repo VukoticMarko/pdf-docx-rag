@@ -7,3 +7,4 @@ openai
 numpy
 rank-bm25
 rapidfuzz
+python-multipart
