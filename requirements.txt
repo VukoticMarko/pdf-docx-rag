@@ -6,3 +6,4 @@ python-docx
 openai
 numpy
 rank-bm25
+rapidfuzz
