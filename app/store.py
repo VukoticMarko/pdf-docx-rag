@@ -1,23 +1,32 @@
 """
-Keep document chunks and their embeddings, and search them by meaning.
+Keep document chunks and their embeddings, and search them by meaning and keywords.
 """
 
 import json
+import re
 from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 from openai import OpenAI
+from rank_bm25 import BM25Okapi
 
 from app.ingest import Chunk
 
 EMBED_MODEL = "bge-m3"
+RRF_K = 60
+
+
+def tokenize(text: str) -> list[str]:
+    """
+    Split text into lowercase words for keyword search.
+    """
+    return re.findall(r"\w+", text.lower())
 
 
 class Store:
     """
     A small vector store that is saved to disk.
-
     Row i of the vector matrix is the embedding of chunk i.
     """
 
@@ -34,9 +43,17 @@ class Store:
         self.vectors_path = data_dir / "vectors.npy"
         self.chunks: list[Chunk] = []
         self.vectors = np.zeros((0, 1024), dtype=np.float32)
+        self.bm25 = None
         if self.chunks_path.exists():
             self.chunks = [Chunk(**c) for c in json.loads(self.chunks_path.read_text("utf-8"))]
             self.vectors = np.load(self.vectors_path)
+            self._rebuild_bm25()
+
+    def _rebuild_bm25(self):
+        """
+        Rebuild the keyword index from the current chunks.
+        """
+        self.bm25 = BM25Okapi([tokenize(c.text) for c in self.chunks]) if self.chunks else None
 
     def _save(self):
         """
@@ -81,6 +98,7 @@ class Store:
         self.remove(chunks[0].doc)
         self.vectors = np.vstack([self.vectors, self.embed([c.text for c in chunks])])
         self.chunks.extend(chunks)
+        self._rebuild_bm25()
         self._save()
 
     def remove(self, doc: str):
@@ -95,20 +113,30 @@ class Store:
             return
         self.chunks = [self.chunks[i] for i in keep]
         self.vectors = self.vectors[keep]
+        self._rebuild_bm25()
         self._save()
 
-    def search(self, query: str, k: int = 8) -> list[Chunk]:
+    def search(self, query: str, k: int = 8, candidates: int = 30) -> list[Chunk]:
         """
-        Find the chunks closest in meaning to the query.
+        Find the most relevant chunks using both meaning and keywords.
+
+        The two rankings are merged with reciprocal rank fusion, so a chunk
+        scores higher the closer it is to the top of either list.
 
         Args:
             query: The user's question.
             k: Maximum number of chunks to return.
+            candidates: How many top results to take from each ranking.
 
         Returns:
-            Chunks ordered from most to least similar.
+            Chunks ordered from most to least relevant.
         """
         if not self.chunks:
             return []
-        scores = self.vectors @ self.embed([query])[0]
-        return [self.chunks[i] for i in np.argsort(-scores)[:k]]
+        dense = self.vectors @ self.embed([query])[0]
+        sparse = self.bm25.get_scores(tokenize(query))
+        scores = np.zeros(len(self.chunks))
+        for ranking in (np.argsort(-dense)[:candidates], np.argsort(-sparse)[:candidates]):
+            for rank, idx in enumerate(ranking):
+                scores[idx] += 1 / (RRF_K + rank + 1)
+        return [self.chunks[i] for i in np.argsort(-scores)[:k] if scores[i] > 0]
