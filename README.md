@@ -4,7 +4,7 @@ This is a simple app that lets you chat with an LLM about your own PDF and DOCX 
 
 You upload files, ask a question and get an answer that comes **only** from those files. With every answer you also see where it came from: the document, the page or paragraphs, and the exact quote.
 
-It can run fully offline on your machine with **Ollama**, or with **OpenAI** models if you add an API key. You switch between them right in the web page.
+It can run fully offline on your machine with **Ollama**, or with **OpenAI** models if you add an API key. You switch between them right in the web page. App provides requirements.txt for dependency instalation.
 
 ---
 
@@ -139,3 +139,28 @@ Stop the server with `Ctrl+C`
 - PDF page numbers are the position in the file, which can differ from the number printed on the page.
 - Uploading a file with the same name replaces the previous version.
 
+## Some Ollama errors I've found
+
+Ollama has to be running while you use the local version, so keep its terminal window open.
+
+**Connection error** means Ollama isn't running. Start it with:
+
+```powershell
+ollama serve
+```
+
+If it says the port is already in use, it's running already.
+
+**model 'bge-m3' not found** means Ollama is running but can't see your models. If you haven't downloaded them yet:
+
+```powershell
+ollama pull bge-m3
+ollama pull qwen3:14b
+```
+
+If you keep your models in a different folder, tell Ollama where they are before starting it (same PowerShell window):
+
+```powershell
+$env:OLLAMA_MODELS="C:\path\to\models"
+ollama serve
+```
