@@ -8,6 +8,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from openai import OpenAI
 from pydantic import BaseModel
 
@@ -19,6 +20,7 @@ load_dotenv()
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DATA_DIR.mkdir(exist_ok=True)
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
 store = Store(client, DATA_DIR)
@@ -31,6 +33,14 @@ class Question(BaseModel):
     """
 
     question: str
+
+
+@app.get("/")
+def index():
+    """
+    Serve the web page.
+    """
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/api/documents")
