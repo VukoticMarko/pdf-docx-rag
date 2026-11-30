@@ -3,3 +3,6 @@ uvicorn
 python-dotenv
 pymupdf
 python-docx
+openai
+numpy
+rank-bm25
