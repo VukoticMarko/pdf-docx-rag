@@ -19,10 +19,16 @@
   li { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 6px; word-break: break-all; }
   li button { padding: 0 6px; }
   #status { font-size: 13px; color: #666; }
+  select { width: 100%; padding: 6px; }
 </style>
 </head>
 <body>
 <aside>
+  <h3>Model</h3>
+  <select id="provider">
+    <option value="local">Local (Ollama)</option>
+    <option value="openai" disabled>OpenAI (no API key)</option>
+  </select>
   <h3>Documents</h3>
   <input type="file" id="file" accept=".pdf,.docx" multiple>
   <p id="status"></p>
@@ -37,16 +43,28 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const api = (path, provider = $("provider").value) => `${path}?provider=${provider}`;
+
+async function loadProviders() {
+  const available = await (await fetch("/api/providers")).json();
+  if (available.includes("openai")) {
+    const option = $("provider").options[1];
+    option.disabled = false;
+    option.textContent = "OpenAI";
+  }
+}
 
 async function refreshDocs() {
-  const docs = await (await fetch("/api/documents")).json();
+  const provider = $("provider").value;
+  const docs = await (await fetch(api("/api/documents", provider))).json();
+  if (provider !== $("provider").value) return;
   $("docs").replaceChildren(...docs.map(name => {
     const li = document.createElement("li");
     li.textContent = name;
     const btn = document.createElement("button");
     btn.textContent = "×";
     btn.onclick = async () => {
-      await fetch("/api/documents/" + encodeURIComponent(name), { method: "DELETE" });
+      await fetch(api("/api/documents/" + encodeURIComponent(name), provider), { method: "DELETE" });
       refreshDocs();
     };
     li.append(btn);
@@ -58,7 +76,7 @@ $("file").onchange = async e => {
   const form = new FormData();
   for (const f of e.target.files) form.append("files", f);
   $("status").textContent = "Processing...";
-  const res = await fetch("/api/documents", { method: "POST", body: form });
+  const res = await fetch(api("/api/documents"), { method: "POST", body: form });
   $("status").textContent = res.ok ? "Done." : (await res.json()).detail;
   e.target.value = "";
   refreshDocs();
@@ -80,7 +98,7 @@ $("ask").onsubmit = async e => {
   $("question").value = "";
   addMessage("user", question);
   const bot = addMessage("bot", "Thinking...");
-  const res = await fetch("/api/ask", {
+  const res = await fetch(api("/api/ask"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question })
@@ -98,6 +116,12 @@ $("ask").onsubmit = async e => {
   }
 };
 
+$("provider").onchange = () => {
+  $("status").textContent = "";
+  refreshDocs();
+};
+
+loadProviders();
 refreshDocs();
 </script>
 </body>
