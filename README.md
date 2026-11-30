@@ -43,7 +43,7 @@ question -> store.search (top 8 chunks, hybrid) -> answer.py (LLM answer + quote
 2. **The model writes an answer.** `answer.py` gives the model only those pieces. The model has to answer from them and copy the exact sentences it relied on.
 3. **The app checks the quotes.** Each quote is compared with the original text, allowing for tiny differences. Quotes that don't match are thrown out. If none are left, the app tells you it could not find the answer instead of guessing.
 
-### Project structure
+## Project structure
 
 | Path | Purpose |
 |---|---|
