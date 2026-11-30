@@ -8,12 +8,11 @@ from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
-from openai import OpenAI
 from rank_bm25 import BM25Okapi
 
 from app.ingest import Chunk
+from app.providers import Provider
 
-EMBED_MODEL = "bge-m3"
 RRF_K = 60
 
 
@@ -30,19 +29,19 @@ class Store:
     Row i of the vector matrix is the embedding of chunk i.
     """
 
-    def __init__(self, client: OpenAI, data_dir: Path):
+    def __init__(self, provider: Provider, data_dir: Path):
         """
         Load previously saved chunks and vectors, if there are any.
 
         Args:
-            client: API client used to create embeddings.
+            provider: Provider used to create embeddings.
             data_dir: Existing folder where the index is saved.
         """
-        self.client = client
+        self.provider = provider
         self.chunks_path = data_dir / "chunks.json"
         self.vectors_path = data_dir / "vectors.npy"
         self.chunks: list[Chunk] = []
-        self.vectors = np.zeros((0, 1024), dtype=np.float32)
+        self.vectors = np.zeros((0, provider.dimensions), dtype=np.float32)
         self.bm25 = None
         if self.chunks_path.exists():
             self.chunks = [Chunk(**c) for c in json.loads(self.chunks_path.read_text("utf-8"))]
@@ -74,7 +73,9 @@ class Store:
         """
         vectors = []
         for i in range(0, len(texts), 100):
-            response = self.client.embeddings.create(model=EMBED_MODEL, input=texts[i:i + 100])
+            response = self.provider.client.embeddings.create(
+                model=self.provider.embed_model, input=texts[i:i + 100]
+            )
             vectors.extend(d.embedding for d in response.data)
         matrix = np.array(vectors, dtype=np.float32)
         return matrix / np.linalg.norm(matrix, axis=1, keepdims=True)
