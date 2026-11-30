@@ -4,12 +4,11 @@ Answer questions from retrieved chunks and check every quote against its source.
 
 import json
 
-from openai import OpenAI
 from rapidfuzz import fuzz
 
 from app.ingest import Chunk
+from app.providers import Provider
 
-CHAT_MODEL = "qwen3:14b"
 MIN_QUOTE_SCORE = 85
 
 SYSTEM_PROMPT = """You answer questions strictly from the provided document excerpts.
@@ -47,7 +46,7 @@ def verify_quote(quote: str, chunk: Chunk) -> str | None:
     return chunk.text[match.dest_start:match.dest_end].strip()
 
 
-def answer_question(client: OpenAI, question: str, chunks: list[Chunk]) -> dict:
+def answer_question(provider: Provider, question: str, chunks: list[Chunk]) -> dict:
     """
     Ask the model to answer a question using only the given chunks.
 
@@ -55,7 +54,7 @@ def answer_question(client: OpenAI, question: str, chunks: list[Chunk]) -> dict:
     left, the answer is replaced with a "not found" message.
 
     Args:
-        client: API client used to call the chat model.
+        provider: Provider used to call the chat model.
         question: The user's question.
         chunks: Chunks found by the search.
 
@@ -66,8 +65,8 @@ def answer_question(client: OpenAI, question: str, chunks: list[Chunk]) -> dict:
     if not chunks:
         return {"answer": NOT_FOUND, "citations": []}
     context = "\n\n".join(f"[id: {c.id}]\n{c.text}" for c in chunks)
-    response = client.chat.completions.create(
-        model=CHAT_MODEL,
+    response = provider.client.chat.completions.create(
+        model=provider.chat_model,
         temperature=0,
         response_format={"type": "json_object"},
         messages=[

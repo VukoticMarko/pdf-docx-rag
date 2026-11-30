@@ -7,23 +7,26 @@ import tempfile
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse
-from openai import OpenAI
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from openai import OpenAIError
 from pydantic import BaseModel
 
 from app.answer import answer_question
 from app.ingest import load_document
+from app.providers import load_providers
 from app.store import Store
 
 load_dotenv()
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-DATA_DIR.mkdir(exist_ok=True)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
-store = Store(client, DATA_DIR)
+providers = load_providers()
+stores = {}
+for name, provider in providers.items():
+    (DATA_DIR / name).mkdir(parents=True, exist_ok=True)
+    stores[name] = Store(provider, DATA_DIR / name)
 app = FastAPI(title="Document Chat")
 
 
@@ -35,6 +38,26 @@ class Question(BaseModel):
     question: str
 
 
+def get_store(provider: str) -> Store:
+    """
+    Return the document index of a provider.
+
+    Raises:
+        HTTPException: If the provider is not available.
+    """
+    if provider not in stores:
+        raise HTTPException(400, f"Provider is not available: {provider}")
+    return stores[provider]
+
+
+@app.exception_handler(OpenAIError)
+def model_error(request: Request, error: OpenAIError):
+    """
+    Show model API failures as a readable message.
+    """
+    return JSONResponse({"detail": f"Model request failed: {error}"}, status_code=502)
+
+
 @app.get("/")
 def index():
     """
@@ -43,21 +66,30 @@ def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/api/providers")
+def list_providers():
+    """
+    Return the names of the available providers.
+    """
+    return list(providers)
+
+
 @app.get("/api/documents")
-def list_documents():
+def list_documents(provider: str = "local"):
     """
     Return the names of all uploaded documents.
     """
-    return store.documents()
+    return get_store(provider).documents()
 
 
 @app.post("/api/documents")
-def upload(files: list[UploadFile]):
+def upload(files: list[UploadFile], provider: str = "local"):
     """
     Parse and index the uploaded files.
 
     Args:
         files: PDF or DOCX files.
+        provider: Provider whose index receives the files.
 
     Returns:
         The names of the added files.
@@ -65,6 +97,7 @@ def upload(files: list[UploadFile]):
     Raises:
         HTTPException: If a file has an unsupported type or no text.
     """
+    store = get_store(provider)
     added = []
     for file in files:
         suffix = Path(file.filename).suffix.lower()
@@ -84,16 +117,16 @@ def upload(files: list[UploadFile]):
 
 
 @app.delete("/api/documents/{name}")
-def delete(name: str):
+def delete(name: str, provider: str = "local"):
     """
     Remove a document from the index.
     """
-    store.remove(name)
+    get_store(provider).remove(name)
     return {"removed": name}
 
 
 @app.post("/api/ask")
-def ask(body: Question):
+def ask(body: Question, provider: str = "local"):
     """
     Answer a question from the uploaded documents.
 
@@ -102,4 +135,5 @@ def ask(body: Question):
     """
     if not body.question.strip():
         raise HTTPException(400, "Question is empty")
-    return answer_question(client, body.question, store.search(body.question))
+    chunks = get_store(provider).search(body.question)
+    return answer_question(providers[provider], body.question, chunks)
